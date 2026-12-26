@@ -26,4 +26,29 @@ mod loom_tests {
             assert_eq!(1, val);
         });
     }
+
+    #[test]
+    fn repeated_enter_drop_with_publish() {
+        loom::model(|| {
+            let (mut w, r) = left_right::new::<i32, _>();
+
+            w.append(CounterAddOp(1));
+            w.publish();
+
+            let jh = thread::spawn(move || {
+                let first = *r.enter().unwrap();
+                let second = *r.enter().unwrap();
+                (first, second)
+            });
+
+            w.append(CounterAddOp(1));
+            w.publish();
+            w.append(CounterAddOp(1));
+            w.publish();
+
+            let (first, second) = jh.join().unwrap();
+            assert!(first <= second);
+            assert!(first >= 1 && second <= 3);
+        });
+    }
 }

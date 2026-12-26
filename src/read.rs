@@ -169,7 +169,11 @@ impl<T> ReadHandle<T> {
         // in all cases, using a pointer we read *after* updating our epoch is safe.
 
         // so, update our epoch tracker.
-        self.epoch.fetch_add(1, Ordering::AcqRel);
+        // ReadHandle is !Sync, so only this handle writes to `self.epoch` (writers only read it).
+        // Using a relaxed load + release store avoids a redundant locked RMW right before the
+        // SeqCst fence while still synchronizing with writers' Acquire loads.
+        let epoch = self.epoch.load(Ordering::Relaxed);
+        self.epoch.store(epoch.wrapping_add(1), Ordering::Release);
 
         // ensure that the pointer read happens strictly after updating the epoch
         fence(Ordering::SeqCst);
@@ -191,7 +195,7 @@ impl<T> ReadHandle<T> {
         } else {
             // the writehandle has been dropped, and so has both copies,
             // so restore parity and return None
-            self.epoch.fetch_add(1, Ordering::AcqRel);
+            self.epoch.store(epoch.wrapping_add(2), Ordering::Release);
             None
         }
     }

@@ -120,7 +120,12 @@ impl<'rh, T: ?Sized> Drop for ReadGuard<'rh, T> {
         self.handle.enters.set(enters);
         if enters == 0 {
             // We are the last guard to be dropped -- now release our epoch.
-            self.handle.epoch.fetch_add(1, Ordering::AcqRel);
+            // Only the owning ReadHandle thread writes to `epoch`, so a relaxed load +
+            // release store suffices instead of an atomic RMW.
+            let epoch = self.handle.epoch.load(Ordering::Relaxed);
+            self.handle
+                .epoch
+                .store(epoch.wrapping_add(1), Ordering::Release);
         }
     }
 }
